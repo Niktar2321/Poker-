@@ -37,9 +37,36 @@ def init():
 
 def load():
 
-    t = pd.read_csv(TOURNAMENTS)
+    try:
 
-    s = pd.read_csv(SESSIONS)
+        t = pd.read_csv(
+            TOURNAMENTS
+        )
+
+    except:
+
+        t = pd.DataFrame(
+            columns=[
+                "id",
+                "date",
+                "buyin"
+            ]
+        )
+
+    try:
+
+        s = pd.read_csv(
+            SESSIONS
+        )
+
+    except:
+
+        s = pd.DataFrame(
+            columns=[
+                "date",
+                "win"
+            ]
+        )
 
     return t, s
 
