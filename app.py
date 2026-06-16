@@ -1,148 +1,302 @@
 import streamlit as st
 import pandas as pd
 import os
+import re
 from datetime import date
 
-FILE = "tournaments.csv"
+TOURNAMENTS = "tournaments.csv"
+SESSIONS = "sessions.csv"
 
 
-# Создание файла при первом запуске
-if not os.path.exists(FILE):
-    df = pd.DataFrame(columns=[
-        "Дата",
-        "Турнир",
-        "Бай-ин",
-        "Выигрыш",
-        "Прибыль"
-    ])
-    df.to_csv(FILE, index=False)
+def init():
+
+    if not os.path.exists(TOURNAMENTS):
+
+        pd.DataFrame(
+            columns=[
+                "id",
+                "date",
+                "buyin"
+            ]
+        ).to_csv(
+            TOURNAMENTS,
+            index=False
+        )
+
+    if not os.path.exists(SESSIONS):
+
+        pd.DataFrame(
+            columns=[
+                "date",
+                "win"
+            ]
+        ).to_csv(
+            SESSIONS,
+            index=False)
 
 
-def load_data():
-    return pd.read_csv(FILE)
+def load():
+
+    t = pd.read_csv(TOURNAMENTS)
+
+    s = pd.read_csv(SESSIONS)
+
+    return t, s
 
 
-def save_data(df):
-    df.to_csv(FILE, index=False)
+def save(t, s):
 
+    t.to_csv(
+        TOURNAMENTS,
+        index=False
+    )
+
+    s.to_csv(
+        SESSIONS,
+        index=False
+    )
+
+
+init()
+
+tournaments, sessions = load()
 
 st.set_page_config(
     page_title="Poker Tracker",
     layout="wide"
 )
 
-st.title("🎰 Poker Tournament Tracker")
+st.title("🎰 Трекер турниров")
 
 
-# Загрузка данных
-df = load_data()
+# ----------------
+# ДОБАВИТЬ ТУРНИР
+# ----------------
 
+st.header("Добавить турниры")
 
-# Форма добавления
-with st.form("add_tournament"):
+selected = st.date_input(
+    "Дата",
+    value=date.today()
+)
 
-    st.subheader("Добавить турнир")
+count = st.number_input(
+    "Количество турниров",
+    1,
+    100,
+    1
+)
 
-    tournament_date = st.date_input(
-        "Дата",
-        value=date.today()
+buyin = st.number_input(
+    "Бай-ин",
+    0.0,
+    step=0.5
+)
+
+if st.button("Добавить"):
+
+    rows = []
+
+    start = len(tournaments)
+
+    for i in range(count):
+
+        rows.append({
+
+            "id": start+i,
+
+            "date": str(selected),
+
+            "buyin": buyin
+        })
+
+    tournaments = pd.concat(
+        [
+            tournaments,
+            pd.DataFrame(rows)
+        ]
     )
 
-    name = st.text_input("Название турнира")
-
-    buyin = st.number_input(
-        "Бай-ин ($)",
-        min_value=0.0,
-        step=1.0
+    save(
+        tournaments,
+        sessions
     )
 
-    win = st.number_input(
-        "Выигрыш ($)",
-        min_value=0.0,
-        step=1.0
+    st.success("Добавлено")
+
+
+# ----------------
+# СКРИНШОТ
+# ----------------
+
+st.header("Загрузить скрин")
+
+img = st.file_uploader(
+    "",
+    type=[
+        "png",
+        "jpg",
+        "jpeg"
+    ]
+)
+
+if img:
+
+    st.info(
+        "OCR можно подключить позже через pytesseract"
     )
 
-    submit = st.form_submit_button("Сохранить")
 
-    if submit:
+# ----------------
+# ВЫИГРЫШ СЕССИИ
+# ----------------
 
-        profit = win - buyin
+st.header("Результат дня")
 
-        new_row = pd.DataFrame([{
-            "Дата": tournament_date,
-            "Турнир": name,
-            "Бай-ин": buyin,
-            "Выигрыш": win,
-            "Прибыль": profit
-        }])
+profit_date = st.date_input(
+    "Дата выигрыша",
+    value=selected
+)
 
-        df = pd.concat(
-            [df, new_row],
-            ignore_index=True
+session_win = st.number_input(
+    "Общий выигрыш",
+    0.0
+)
+
+if st.button("Сохранить результат"):
+
+    sessions = sessions[
+        sessions.date != str(
+            profit_date
         )
+    ]
 
-        save_data(df)
+    sessions.loc[
+        len(
+            sessions
+        )
+    ] = [
 
-        st.success("Турнир добавлен")
+        str(
+            profit_date
+        ),
+
+        session_win
+    ]
+
+    save(
+        tournaments,
+        sessions
+    )
+
+    st.success("Сессия сохранена")
 
 
-# Обновляем
-df = load_data()
+# ----------------
+# СТАТИСТИКА
+# ----------------
 
+st.header("Статистика")
 
-# Статистика
-st.subheader("📊 Статистика")
+days = sorted(
+    tournaments.date.unique()
+)
 
-if len(df):
+cards = []
 
-    total_games = len(df)
+for d in days:
 
-    total_buyins = df["Бай-ин"].sum()
+    daily = tournaments[
+        tournaments.date == d
+    ]
 
-    total_win = df["Выигрыш"].sum()
+    buy = daily.buyin.sum()
 
-    total_profit = df["Прибыль"].sum()
+    row = sessions[
+        sessions.date == d
+    ]
 
-    roi = (
-        total_profit / total_buyins * 100
-        if total_buyins > 0
+    win = (
+        row.win.values[0]
+        if len(row)
         else 0
     )
 
-    col1, col2, col3, col4 = st.columns(4)
+    profit = win-buy
 
-    col1.metric(
+    roi = (
+        profit/buy*100
+        if buy
+        else 0
+    )
+
+    cards.append([
+
+        d,
+
+        len(daily),
+
+        buy,
+
+        win,
+
+        profit,
+
+        roi
+    ])
+
+
+stats = pd.DataFrame(
+
+    cards,
+
+    columns=[
+
+        "Дата",
+
         "Турниров",
-        total_games
-    )
 
-    col2.metric(
+        "Бай-ин",
+
+        "Выигрыш",
+
         "Профит",
-        f"${total_profit:.2f}"
-    )
 
-    col3.metric(
-        "ROI",
-        f"{roi:.1f}%"
-    )
-
-    col4.metric(
-        "Средний бай-ин",
-        f"${df['Бай-ин'].mean():.2f}"
-    )
-
-    st.line_chart(
-        df["Прибыль"].cumsum()
-    )
-
-else:
-    st.info("Пока нет данных")
-
-
-# Таблица
-st.subheader("📋 История")
+        "ROI"
+    ]
+)
 
 st.dataframe(
-    df,
+    stats,
     use_container_width=True
 )
+
+
+# ----------------
+# УДАЛЕНИЕ
+# ----------------
+
+st.header("Удалить турнир")
+
+if len(tournaments):
+
+    delete = st.selectbox(
+
+        "Выбери ID",
+
+        tournaments.id
+    )
+
+    if st.button("Удалить"):
+
+        tournaments = tournaments[
+
+            tournaments.id != delete
+        ]
+
+        save(
+            tournaments,
+            sessions
+        )
+
+        st.rerun()
